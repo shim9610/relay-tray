@@ -153,7 +153,7 @@ pub fn open_terminal(dir: &Path, exe: &Path, args: &[&str], poster: Poster) -> i
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 /// 작업 관리자의 시작 앱 사용/사용 안 함 상태가 저장되는 곳
 const APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
-const NAME: &str = "ClaudeTray";
+const NAME: &str = "RelayTray";
 
 fn autostart_command() -> io::Result<String> {
     Ok(format!("\"{}\" --autostart", std::env::current_exe()?.display()))
@@ -213,7 +213,7 @@ pub fn set_autostart(on: bool) -> io::Result<()> {
     }
 }
 
-const CLASS: &str = "ClaudeTrayWindow";
+const CLASS: &str = "RelayTrayWindow";
 const WM_TRAY: u32 = WM_APP + 1;
 const WM_EVENT: u32 = WM_APP + 2;
 const WM_OPEN: u32 = WM_APP + 3;
@@ -237,7 +237,7 @@ fn with<R>(f: impl FnOnce(&mut App<Tray>, &Poster) -> R) -> Option<R> {
 pub fn run(open_ui: bool) {
     let class = wide(CLASS);
     unsafe {
-        let mutex = CreateMutexW(null(), 0, wide("Local\\ClaudeTray").as_ptr());
+        let mutex = CreateMutexW(null(), 0, wide("Local\\RelayTray").as_ptr());
         if !mutex.is_null() && GetLastError() == ERROR_ALREADY_EXISTS {
             let other = FindWindowW(class.as_ptr(), null());
             if open_ui && !other.is_null() {
@@ -260,7 +260,7 @@ pub fn run(open_ui: bool) {
         };
         RegisterClassW(&wc);
         // TaskbarCreated 같은 방송 메시지를 받아야 하므로 메시지 전용 창을 쓰지 않는다.
-        let title = wide("Claude Tray");
+        let title = wide("Relay Tray");
         let (parent, menu) = (null_mut(), null_mut());
         let hwnd = CreateWindowExW(
             0,

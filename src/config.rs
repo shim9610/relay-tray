@@ -65,11 +65,11 @@ pub fn home() -> PathBuf {
     std::env::home_dir().unwrap_or_default()
 }
 
-/// 설정 폴더. 테스트할 때는 CLAUDE_TRAY_HOME으로 바꿀 수 있다.
+/// 설정 폴더. 테스트할 때는 RELAY_TRAY_HOME으로 바꿀 수 있다.
 pub fn dir() -> PathBuf {
-    std::env::var_os("CLAUDE_TRAY_HOME")
+    std::env::var_os("RELAY_TRAY_HOME")
         .map(PathBuf::from)
-        .unwrap_or_else(|| home().join(".claude-tray"))
+        .unwrap_or_else(|| home().join(".relay-tray"))
 }
 
 pub fn path() -> PathBuf {
@@ -105,7 +105,7 @@ mod tests {
 
     #[test]
     fn saves_and_recovers() {
-        let dir = std::env::temp_dir().join(format!("claude-tray-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("relay-tray-test-{}", std::process::id()));
         let file = dir.join("config.json");
         assert_eq!(Config::load(&file), Config::default());
         let cfg = Config {

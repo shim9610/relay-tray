@@ -1,50 +1,83 @@
-# Claude Tray
+# Relay Tray
 
-`claude remote-control`을 트레이에서 실행하고 관리하는 앱입니다. Claude Code가 설치되어 있어야 합니다.
+A small tray app that keeps [Claude Code](https://code.claude.com/docs) Remote Control running, so you can reach your machine from claude.ai/code or the Claude mobile app without leaving a terminal open.
 
-## 기능
+> Unofficial. This project is not made, endorsed, or supported by Anthropic.
 
-- 트레이 아이콘으로 상태 표시, 시작, 중지, 재시작
-- 첫 실행 때 릴레이 폴더 선택, 이후 창에서 변경
-- 권한 모드 설정. 기본값은 옵션을 넘기지 않고 Claude 설정을 따릅니다.
-- 컴퓨터 로그인 시 자동 실행
-- Claude Code 업데이트
-- 로그인 만료 감지, 만료 3일 전 알림, 재로그인 후 릴레이 자동 재개
-- 비정상 종료 시 재시작. 5초, 30초, 2분 간격으로 시도하고 5회 연속 실패하면 멈춥니다.
+## Status
 
-로그인은 공식 명령 `claude auth login`이 처리합니다. 이 앱은 토큰을 읽거나 저장하지 않습니다.
+| Platform | State |
+|---|---|
+| Windows 11 | Built and tested |
+| macOS, Linux | Compile checks only. Not yet run on a real machine |
 
-## 빌드
+The interface is currently in Korean only.
+
+## Features
+
+- Tray icon showing the relay state, with start, stop, and restart
+- Folder picker on first run. You can change the folder later in the settings window
+- Permission mode setting. By default the app passes no option, so your existing Claude Code settings apply
+- Optional start at login
+- One-click `claude update`
+- Sign-in expiry detection, with a reminder in the last 3 days. The relay resumes after you sign in again
+- Automatic restart after a crash, waiting 5 seconds, 30 seconds, then 2 minutes. It stops after 5 failures in a row
+
+On Windows 11 the tray process used about 3 MB of private memory and no measurable CPU while idle. The settings window is a separate process that uses about 85 MB and exits when you close it. These figures exclude the `claude` processes themselves.
+
+## Requirements
+
+- [Claude Code](https://code.claude.com/docs) installed and signed in with a subscription that includes Remote Control
+- Rust 1.95 or later, to build from source
+- On GNOME, an AppIndicator extension, or the tray icon will not appear
+
+## Build and run
 
 ```
 cargo build --release
 ```
 
-결과물은 `target/release/claude-tray`입니다. 자동 실행은 켤 때의 실행 파일 위치로 등록되므로, 파일을 옮겼다면 자동 실행을 다시 켜야 합니다.
+The binary is `target/release/relay-tray` (`relay-tray.exe` on Windows). Start at login is registered with the location of the binary, so turn it off and on again if you move the file.
 
-## 설정
+Only one relay can serve a folder at a time. If `claude remote-control` is already running there in a terminal, stop it first.
 
-`~/.claude-tray/config.json`에 저장됩니다. `CLAUDE_TRAY_HOME` 환경 변수로 폴더를 바꿀 수 있습니다.
+## Security
 
-## OS별 참고
+- Remote sessions run on your computer and can read and change files in the relay folder. Pick a folder that contains no passwords or keys.
+- The app never reads or stores your credentials. Sign-in is handled by the official `claude auth login` command, and the app only checks the result of `claude auth status`.
+- A folder you have not used with Claude Code before must be approved in Claude Code's own trust prompt. The app opens a terminal for this and does not bypass it.
+- The "skip all permission checks" mode requires an extra confirmation.
+- The app opens no network ports.
 
-| OS | 트레이 | 자동 실행 |
+## Configuration
+
+Settings are saved in `~/.relay-tray/config.json`. Set the `RELAY_TRAY_HOME` environment variable to use a different folder.
+
+| Platform | Tray | Start at login |
 |---|---|---|
-| Windows | Win32 | `HKCU\...\Run` |
-| macOS | 메뉴 막대 | `~/Library/LaunchAgents/claude-tray.plist` |
-| Linux | StatusNotifierItem | `~/.config/autostart/claude-tray.desktop` |
+| Windows | Win32 notification area | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` |
+| macOS | Menu bar | `~/Library/LaunchAgents/relay-tray.plist` |
+| Linux | StatusNotifierItem | `~/.config/autostart/relay-tray.desktop` |
 
-- GNOME에서는 AppIndicator 확장이 있어야 트레이 아이콘이 보입니다.
-- macOS에서는 앱이 강제 종료되면 릴레이가 남을 수 있습니다. Windows와 Linux에서는 함께 종료됩니다.
+## Known limitations
 
-## 구조
+- Relay state is read from the text the CLI prints. If a Claude Code update changes that text, the displayed state may be wrong while the relay itself keeps running.
+- On macOS, the relay can keep running if the tray app is force-quit. On Windows and Linux it is stopped too.
 
-상주 프로세스는 트레이만 담당합니다. 창은 `--ui`로 띄운 별도 프로세스이며 닫으면 종료됩니다. 두 프로세스는 표준 입출력으로 JSON을 주고받습니다.
+## How it works
 
-- `src/app.rs`: 상태와 동작 (OS 공통)
-- `src/relay.rs`: CLI 실행과 출력 해석. CLI 문구가 바뀌면 `parse`를 고칩니다.
-- `src/auth.rs`: 로그인 상태 확인
-- `src/os/`: OS별 트레이, 프로세스, 자동 실행
-- `src/ui.rs`: 창
+The resident process owns the tray icon and the relay. The settings window is the same binary started with `--ui`, and the two exchange JSON over standard input and output.
 
-아이콘 원본은 `assets/source.png`(Higgsfield로 생성)이고, `python tools/make_assets.py`로 나머지를 만듭니다.
+| Path | Purpose |
+|---|---|
+| `src/app.rs` | State and behavior shared by all platforms |
+| `src/relay.rs` | Runs the CLI and parses its output |
+| `src/auth.rs` | Checks sign-in status |
+| `src/os/` | Tray, process control, and start at login for each platform |
+| `src/ui.rs` | Settings window |
+
+The icon was generated with Higgsfield. Run `python tools/make_assets.py` (requires Pillow) to rebuild the derived files from `assets/source.png`.
+
+## License
+
+[MIT](LICENSE)

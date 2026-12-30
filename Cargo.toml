@@ -1,9 +1,11 @@
 [package]
-name = "claude-tray"
+name = "relay-tray"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.95"
-description = "Tray app that keeps Claude Code Remote Control running"
+description = "Unofficial tray app that keeps Claude Code Remote Control running"
+license = "MIT"
+repository = "https://github.com/shim9610/relay-tray"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

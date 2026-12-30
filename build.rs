@@ -6,8 +6,8 @@ fn main() {
     }
     let mut res = winresource::WindowsResource::new();
     res.set_icon("assets/icon.ico");
-    res.set("ProductName", "Claude Tray");
-    res.set("FileDescription", "Claude Tray");
+    res.set("ProductName", "Relay Tray");
+    res.set("FileDescription", "Relay Tray");
     res.set_manifest(MANIFEST);
     res.compile().expect("Windows 리소스 컴파일 실패");
 }

@@ -49,7 +49,7 @@ fn desktop_file() -> PathBuf {
     std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| config::home().join(".config"))
-        .join("autostart/claude-tray.desktop")
+        .join("autostart/relay-tray.desktop")
 }
 
 fn desktop_text() -> io::Result<String> {
@@ -66,7 +66,7 @@ fn desktop_text() -> io::Result<String> {
         })
         .collect();
     Ok(format!(
-        "[Desktop Entry]\nType=Application\nName=Claude Tray\nExec=\"{exe}\" --autostart\nX-GNOME-Autostart-enabled=true\n"
+        "[Desktop Entry]\nType=Application\nName=Relay Tray\nExec=\"{exe}\" --autostart\nX-GNOME-Autostart-enabled=true\n"
     ))
 }
 
@@ -85,13 +85,13 @@ struct Item {
 
 impl ksni::Tray for Item {
     fn id(&self) -> String {
-        "claude-tray".into()
+        "relay-tray".into()
     }
 
     fn title(&self) -> String {
         self.view
             .as_ref()
-            .map_or_else(|| "Claude Tray".into(), |v| v.tip.clone())
+            .map_or_else(|| "Relay Tray".into(), |v| v.tip.clone())
     }
 
     fn icon_pixmap(&self) -> Vec<ksni::Icon> {
@@ -160,7 +160,7 @@ impl Shell for Tray {
     }
 
     fn notify(&mut self, title: &str, text: &str) {
-        let _ = spawn_detached(Command::new("notify-send").args(["-a", "Claude Tray", "--", title, text]));
+        let _ = spawn_detached(Command::new("notify-send").args(["-a", "Relay Tray", "--", title, text]));
     }
 
     fn quit(&mut self) {

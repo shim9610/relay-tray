@@ -44,7 +44,7 @@ pub fn open_terminal(dir: &Path, exe: &Path, args: &[&str], _: Poster) -> io::Re
 }
 
 fn agent_file() -> PathBuf {
-    config::home().join("Library/LaunchAgents/claude-tray.plist")
+    config::home().join("Library/LaunchAgents/relay-tray.plist")
 }
 
 fn agent_text() -> io::Result<String> {
@@ -58,7 +58,7 @@ fn agent_text() -> io::Result<String> {
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>Label</key><string>claude-tray</string>
+<key>Label</key><string>relay-tray</string>
 <key>ProgramArguments</key><array><string>{exe}</string><string>--autostart</string></array>
 <key>RunAtLoad</key><true/>
 <key>LimitLoadToSessionType</key><string>Aqua</string>

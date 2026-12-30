@@ -19,17 +19,17 @@ jobs:
       - name: macOS 앱 번들
         if: runner.os == 'macOS'
         run: |
-          app="target/release/Claude Tray.app/Contents"
+          app="target/release/Relay Tray.app/Contents"
           mkdir -p "$app/MacOS" "$app/Resources"
-          cp target/release/claude-tray "$app/MacOS/"
+          cp target/release/relay-tray "$app/MacOS/"
           cp assets/icon.icns "$app/Resources/"
           cp packaging/Info.plist "$app/"
-          codesign --force --sign - "target/release/Claude Tray.app"
-          tar -C target/release -czf target/release/claude-tray-macos.tar.gz "Claude Tray.app"
+          codesign --force --sign - "target/release/Relay Tray.app"
+          tar -C target/release -czf target/release/relay-tray-macos.tar.gz "Relay Tray.app"
       - uses: actions/upload-artifact@v4
         with:
-          name: claude-tray-${{ runner.os }}
+          name: relay-tray-${{ runner.os }}
           path: |
-            target/release/claude-tray.exe
-            target/release/claude-tray-macos.tar.gz
-            ${{ runner.os == 'Linux' && 'target/release/claude-tray' || '' }}
+            target/release/relay-tray.exe
+            target/release/relay-tray-macos.tar.gz
+            ${{ runner.os == 'Linux' && 'target/release/relay-tray' || '' }}

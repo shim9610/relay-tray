@@ -14,7 +14,7 @@ pub fn run() {
     let icon = eframe::icon_data::from_png_bytes(icon::WINDOW_PNG).unwrap_or_default();
     let options = eframe::NativeOptions {
         viewport: ViewportBuilder::default()
-            .with_title("Claude Tray")
+            .with_title("Relay Tray")
             .with_inner_size([420.0, 640.0])
             .with_min_inner_size([380.0, 480.0])
             .with_maximize_button(false)
@@ -24,7 +24,7 @@ pub fn run() {
         ..Default::default()
     };
     let _ = eframe::run_native(
-        "Claude Tray",
+        "Relay Tray",
         options,
         Box::new(|cc| Ok(Box::new(Window::new(&cc.egui_ctx)))),
     );
