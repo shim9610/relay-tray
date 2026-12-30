@@ -35,7 +35,8 @@ struct Window {
     rx: Receiver<ToUi>,
     state: Option<Snapshot>,
     draft: Config,
-    draft_autostart: bool,
+    /// 아직 만지지 않았으면 None. 설치할 때 고른 등록 상태를 그대로 보여 준다.
+    draft_autostart: Option<bool>,
     /// 세션이 열려 있어 한 번 더 확인받는 중인 명령
     confirm: Option<Cmd>,
     confirm_bypass: bool,
@@ -77,13 +78,14 @@ impl Window {
             rx,
             state: None,
             draft: Config::default(),
-            draft_autostart: true,
+            draft_autostart: None,
             confirm: None,
             confirm_bypass: false,
         }
     }
 
-    fn setup(&mut self, ui: &mut Ui) {
+    fn setup(&mut self, ui: &mut Ui, s: &Snapshot) {
+        let mut autostart = self.draft_autostart.unwrap_or(s.autostart);
         ui.add_space(12.0);
         ui.label(RichText::new(tr!("처음 설정", "Set up")).size(24.0).strong());
         ui.label(
@@ -109,7 +111,9 @@ impl Window {
             permission(ui, &mut self.draft, &mut self.confirm_bypass);
         });
         card(ui, |ui| {
-            startup(ui, &mut self.draft_autostart);
+            if startup(ui, &mut autostart) {
+                self.draft_autostart = Some(autostart);
+            }
             ui.separator();
             language(ui, &mut self.draft);
         });
@@ -121,7 +125,7 @@ impl Window {
         {
             send(Cmd::Setup {
                 config: self.draft.clone(),
-                autostart: self.draft_autostart,
+                autostart,
             });
         }
         if !ready {
@@ -354,9 +358,13 @@ impl eframe::App for Window {
                     state.config.language
                 }
                 .apply();
-                ScrollArea::vertical()
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| if setup { self.setup(ui) } else { self.main(ui, &state) });
+                ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                    if setup {
+                        self.setup(ui, &state)
+                    } else {
+                        self.main(ui, &state)
+                    }
+                });
             });
     }
 }

@@ -5,10 +5,9 @@ use crate::relay::{clean_env, thread};
 use std::cell::RefCell;
 use std::ffi::OsString;
 use std::io;
-use std::os::windows::io::AsRawHandle;
 use std::os::windows::process::CommandExt;
 use std::path::Path;
-use std::process::{Child, Command};
+use std::process::Command;
 use std::ptr::{null, null_mut};
 use std::time::Instant;
 use windows_sys::Win32::Foundation::*;
@@ -37,85 +36,75 @@ pub fn hide_console(cmd: &mut Command) {
     cmd.creation_flags(CREATE_NO_WINDOW);
 }
 
-pub fn prepare_relay(_: &mut Command) {}
+pub fn detach(_: &mut Command) {}
 
-/// 릴레이와 그 세션들. 핸들이 닫히면(트레이가 비정상 종료돼도) 모두 끝난다.
-pub struct Group {
-    job: HANDLE,
-    pid: u32,
+/// 작업 개체가 모두 처리하므로 남는 릴레이가 없다.
+pub fn reap() {}
+
+pub fn on_terminate(_: impl Fn() + Send + 'static) {}
+
+pub fn kill_guard(pid: u32) {
+    unsafe {
+        let process = OpenProcess(PROCESS_TERMINATE, 0, pid);
+        if !process.is_null() {
+            TerminateProcess(process, 1);
+            CloseHandle(process);
+        }
+    }
 }
 
-impl Group {
-    pub fn new(child: &Child) -> io::Result<Self> {
+/// 감시 프로세스가 자신을 작업 개체에 넣은 뒤 릴레이를 띄운다. 자식은 처음부터 작업에 속하므로
+/// 보호받지 못하는 순간이 없고, 감시 프로세스가 어떻게 끝나든 핸들이 닫히며 모두 종료된다.
+pub struct Leash;
+
+pub struct Tree;
+
+impl Leash {
+    pub fn new(cmd: &mut Command) -> io::Result<Self> {
+        // Ctrl+C 무시 설정을 물려받았으면 릴레이도 정상 종료 신호를 무시하게 되므로 푼다.
+        unsafe { SetConsoleCtrlHandler(None, 0) };
+        hide_console(cmd);
         unsafe {
-            let group = Self {
-                job: CreateJobObjectW(null(), null()),
-                pid: child.id(),
-            };
-            if group.job.is_null() {
+            // 핸들은 일부러 닫지 않는다. 닫는 순간 이 프로세스도 종료된다.
+            let job = CreateJobObjectW(null(), null());
+            if job.is_null() {
                 return Err(io::Error::last_os_error());
             }
             let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
             info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
             let size = size_of_val(&info) as u32;
-            if SetInformationJobObject(
-                group.job,
-                JobObjectExtendedLimitInformation,
-                (&raw const info).cast(),
-                size,
-            ) == 0
-                || AssignProcessToJobObject(group.job, child.as_raw_handle()) == 0
+            if SetInformationJobObject(job, JobObjectExtendedLimitInformation, (&raw const info).cast(), size) == 0
+                || AssignProcessToJobObject(job, GetCurrentProcess()) == 0
             {
                 return Err(io::Error::last_os_error());
             }
-            Ok(group)
         }
+        Ok(Self)
     }
 
-    /// 신호가 보낸 쪽에도 전달되므로 트레이가 아니라 도우미 프로세스가 보낸다.
-    pub fn interrupt(&self) -> bool {
-        let helper =
-            std::env::current_exe().and_then(|exe| Command::new(exe).args(["--stop", &self.pid.to_string()]).spawn());
-        match helper {
-            Ok(mut child) => {
-                thread(move || drop(child.wait()));
-                true
-            }
-            Err(_) => false,
-        }
-    }
+    pub fn started(&mut self, _: u32) {}
 
-    /// 로그오프 중에는 새 프로세스를 띄울 수 없어 직접 보낸다. 곧 종료되므로 신호 무시를 되돌리지 않는다.
-    pub fn stop_now(&self) {
+    /// 릴레이의 숨은 콘솔에 Ctrl+C를 보낸다. 같은 신호가 자신에게도 오므로 먼저 무시해 둔다.
+    pub fn interrupt(&self, pid: u32) -> Tree {
         unsafe {
-            SetConsoleCtrlHandler(None, 1);
-            let process = OpenProcess(PROCESS_SYNCHRONIZE, 0, self.pid);
-            if !process.is_null() {
-                if send_ctrl_c(self.pid) {
-                    WaitForSingleObject(process, 3000);
+            FreeConsole();
+            // 막 시작한 프로세스는 콘솔이 아직 없을 수 있다.
+            for _ in 0..20 {
+                if AttachConsole(pid) != 0 {
+                    SetConsoleCtrlHandler(None, 1);
+                    GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0);
+                    break;
                 }
-                CloseHandle(process);
+                std::thread::sleep(std::time::Duration::from_millis(50));
             }
         }
+        Tree
     }
 
-    pub fn kill(&self) {
-        unsafe { TerminateJobObject(self.job, 1) };
-    }
-}
+    /// 감시 프로세스가 끝날 때 작업 개체가 나머지를 종료한다.
+    pub fn kill(&self, _: Tree) {}
 
-impl Drop for Group {
-    fn drop(&mut self) {
-        unsafe { CloseHandle(self.job) };
-    }
-}
-
-/// 대상 프로세스의 숨은 콘솔에 Ctrl+C를 보낸다.
-pub fn send_ctrl_c(pid: u32) -> bool {
-    unsafe {
-        FreeConsole();
-        AttachConsole(pid) != 0 && GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0) != 0
-    }
+    pub fn sweep(&mut self, _: u32) {}
 }
 
 pub fn clock() -> String {
@@ -219,6 +208,45 @@ pub fn set_autostart(on: bool) -> io::Result<()> {
     }
 }
 
+/// 설정 폴더를 따로 지정한 실행은 평소 쓰는 앱과 별개로 취급한다.
+fn instance_name(base: &str) -> Vec<u16> {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    match std::env::var_os("RELAY_TRAY_HOME") {
+        None => wide(base),
+        Some(home) => {
+            let mut hash = DefaultHasher::new();
+            home.hash(&mut hash);
+            wide(&format!("{base}-{:x}", hash.finish()))
+        }
+    }
+}
+
+fn running_window() -> Option<(HWND, u32)> {
+    unsafe {
+        let hwnd = FindWindowW(instance_name(CLASS).as_ptr(), null());
+        let mut pid = 0;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        (!hwnd.is_null()).then_some((hwnd, pid))
+    }
+}
+
+/// 실행 중인 앱에 종료를 요청하고 끝날 때까지 기다린다. 실행 중이 아니면 바로 성공한다.
+pub fn quit_running() -> bool {
+    let Some((hwnd, pid)) = running_window() else {
+        return true;
+    };
+    unsafe {
+        let process = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
+        if process.is_null() {
+            return false;
+        }
+        PostMessageW(hwnd, WM_CLOSE, 0, 0);
+        let done = WaitForSingleObject(process, 15_000) == WAIT_OBJECT_0;
+        CloseHandle(process);
+        done
+    }
+}
+
 const CLASS: &str = "RelayTrayWindow";
 const WM_TRAY: u32 = WM_APP + 1;
 const WM_EVENT: u32 = WM_APP + 2;
@@ -241,22 +269,16 @@ fn with<R>(f: impl FnOnce(&mut App<Tray>, &Poster) -> R) -> Option<R> {
 }
 
 pub fn run(open_ui: bool) {
-    let class = wide(CLASS);
+    let class = instance_name(CLASS);
     unsafe {
-        let mutex = CreateMutexW(null(), 0, wide("Local\\RelayTray").as_ptr());
+        let mutex = CreateMutexW(null(), 0, instance_name("Local\\RelayTray").as_ptr());
         if !mutex.is_null() && GetLastError() == ERROR_ALREADY_EXISTS {
-            let other = FindWindowW(class.as_ptr(), null());
-            if open_ui && !other.is_null() {
-                let mut pid = 0;
-                GetWindowThreadProcessId(other, &mut pid);
+            if open_ui && let Some((other, pid)) = running_window() {
                 AllowSetForegroundWindow(pid);
                 PostMessageW(other, WM_OPEN, 0, 0);
             }
             return;
         }
-        // Ctrl+C 무시 설정을 물려받았으면 릴레이도 정상 종료 신호를 무시하게 되므로 푼다.
-        SetConsoleCtrlHandler(None, 0);
-
         let instance = GetModuleHandleW(null());
         let wc = WNDCLASSW {
             lpfnWndProc: Some(wndproc),

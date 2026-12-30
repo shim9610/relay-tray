@@ -1,11 +1,12 @@
 //! `claude remote-control` 프로세스 실행과 출력 해석.
 use crate::config::{Config, home};
 use crate::i18n::{tr, trf};
-use crate::os::{self, Group};
+use crate::os;
 use crate::proto::Status;
 use std::io::{BufRead, BufReader, Read};
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::{ChildStdin, Command, Stdio};
+use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
 pub const MAX_FAILURES: u32 = 5;
@@ -26,9 +27,12 @@ pub enum Output {
 }
 
 pub struct Relay {
+    /// 감시 프로세스의 pid
     pub pid: u32,
     pub config: Config,
-    group: Group,
+    /// 닫으면 감시 프로세스가 릴레이를 정리하고 끝난다. 트레이가 죽으면 OS가 닫는다.
+    leash: Option<ChildStdin>,
+    done: Receiver<()>,
 }
 
 impl Relay {
@@ -44,27 +48,22 @@ impl Relay {
                 dir.display()
             ));
         }
-        let mut cmd = claude()?;
-        cmd.args(args(config))
-            .current_dir(dir)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        os::prepare_relay(&mut cmd);
+        let failed = |e: std::io::Error| trf!("claude 실행 실패: {e}", "Could not run claude: {e}");
+        let mut cmd = Command::new(std::env::current_exe().map_err(failed)?);
+        clean_env(&mut cmd);
+        os::detach(&mut cmd);
         let mut child = cmd
+            .arg("--guard")
+            .arg(installed_claude()?)
+            .args(args(config))
+            .current_dir(dir)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
             .spawn()
-            .map_err(|e| trf!("claude 실행 실패: {e}", "Could not run claude: {e}"))?;
-        let group = match Group::new(&child) {
-            Ok(group) => group,
-            Err(e) => {
-                let _ = child.kill();
-                return Err(trf!(
-                    "프로세스 관리 설정 실패: {e}",
-                    "Could not set up process control: {e}"
-                ));
-            }
-        };
+            .map_err(failed)?;
         let pid = child.id();
+        let leash = child.stdin.take();
         for pipe in [
             child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>),
             child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>),
@@ -86,8 +85,12 @@ impl Relay {
                 }
             });
         }
+        let (tx, done) = channel();
         thread(move || {
             let code = child.wait().ok().and_then(|s| s.code());
+            // 감시 프로세스만 강제 종료된 경우에도 릴레이가 남지 않게 한다.
+            os::reap();
+            let _ = tx.send(());
             // 마지막 오류 줄이 종료 통지보다 먼저 도착하게 한다.
             std::thread::sleep(Duration::from_millis(300));
             on_output(Output::Exit(code));
@@ -95,22 +98,25 @@ impl Relay {
         Ok(Self {
             pid,
             config: config.clone(),
-            group,
+            leash,
+            done,
         })
     }
 
-    /// Ctrl+C와 같은 정상 종료 요청. 서버 등록을 스스로 해제하고 끝난다.
-    pub fn interrupt(&self) -> bool {
-        self.group.interrupt()
+    /// 정상 종료 요청. 서버 등록을 스스로 해제하고 끝나며, 응답이 없으면 감시 프로세스가 강제로 끝낸다.
+    pub fn interrupt(&mut self) {
+        self.leash = None;
     }
 
-    /// 로그오프·앱 종료처럼 기다릴 여유가 짧을 때 쓴다.
-    pub fn stop_now(&self) {
-        self.group.stop_now();
+    /// 로그오프·앱 종료처럼 기다릴 여유가 짧을 때 쓴다. 시간이 넘으면 나머지는 감시 프로세스가 마친다.
+    pub fn stop_now(&mut self) {
+        self.interrupt();
+        let _ = self.done.recv_timeout(Duration::from_secs(4));
     }
 
+    /// 감시 프로세스가 응답하지 않을 때의 마지막 수단
     pub fn kill(&self) {
-        self.group.kill();
+        os::kill_guard(self.pid);
     }
 }
 
@@ -145,11 +151,13 @@ pub fn clean_env(cmd: &mut Command) {
     }
 }
 
+fn installed_claude() -> Result<PathBuf, String> {
+    claude_path()
+        .ok_or_else(|| tr!("Claude Code가 설치되어 있지 않습니다.", "Claude Code is not installed.").to_owned())
+}
+
 pub fn claude() -> Result<Command, String> {
-    let mut cmd = Command::new(claude_path().ok_or(tr!(
-        "Claude Code가 설치되어 있지 않습니다.",
-        "Claude Code is not installed."
-    ))?);
+    let mut cmd = Command::new(installed_claude()?);
     clean_env(&mut cmd);
     os::hide_console(&mut cmd);
     Ok(cmd)

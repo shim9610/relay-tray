@@ -1,6 +1,7 @@
 //! 트레이 앱의 상태와 동작. OS와 무관하며, 이벤트나 예약 시각이 왔을 때만 실행된다.
 use crate::auth::{self, Auth};
 use crate::config::{self, Config};
+use crate::guard;
 use crate::i18n::{tr, trf};
 use crate::os;
 use crate::proto::{Cmd, Snapshot, Status, ToUi};
@@ -13,7 +14,8 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-const KILL_AFTER: Duration = Duration::from_secs(10);
+/// 감시 프로세스가 스스로 강제 종료까지 마칠 시간보다 길어야 한다.
+const KILL_AFTER: Duration = guard::GRACE.saturating_add(Duration::from_secs(4));
 const AUTH_EVERY: Duration = Duration::from_secs(24 * 3600);
 const LOG_LINES: usize = 100;
 
@@ -263,7 +265,7 @@ impl<S: Shell> App<S> {
 
     /// 서버 등록이 남지 않도록 짧게 기다리며 릴레이를 정리한다.
     pub fn shutdown(&mut self) {
-        if let Some(relay) = self.relay.take() {
+        if let Some(mut relay) = self.relay.take() {
             relay.stop_now();
         }
     }
@@ -478,7 +480,7 @@ impl<S: Shell> App<S> {
     fn stop(&mut self, after: After) {
         self.after = after;
         self.disarm(Timer::Retry);
-        let Some(relay) = &self.relay else {
+        let Some(relay) = &mut self.relay else {
             self.snap.status = Status::Stopped;
             self.snap.detail.clear();
             if after == After::Quit {
@@ -491,11 +493,8 @@ impl<S: Shell> App<S> {
         }
         self.snap.status = Status::Stopping;
         self.snap.detail.clear();
-        if relay.interrupt() {
-            self.arm(Timer::Kill, KILL_AFTER);
-        } else {
-            relay.kill();
-        }
+        relay.interrupt();
+        self.arm(Timer::Kill, KILL_AFTER);
     }
 
     fn on_line(&mut self, line: String) {

@@ -23,13 +23,19 @@ The interface is available in English and Korean. It follows the system language
 - Sign-in expiry detection, with a reminder in the last 3 days. The relay resumes after you sign in again
 - Automatic restart after a crash, waiting 5 seconds, 30 seconds, then 2 minutes. It stops after 5 failures in a row
 
-On Windows 11 the tray process used about 3 MB of private memory and no measurable CPU while idle. The settings window is a separate process that uses about 85 MB and exits when you close it. These figures exclude the `claude` processes themselves.
+On Windows 11 the tray process used about 3 MB of private memory and no measurable CPU while idle. While the relay runs, a guard process adds about 2 MB. The settings window is a separate process that uses about 85 MB and exits when you close it. These figures exclude the `claude` processes themselves.
 
 ## Requirements
 
 - [Claude Code](https://code.claude.com/docs) installed and signed in with a subscription that includes Remote Control
-- Rust 1.95 or later, to build from source
+- Rust 1.95 or later, only to build from source
 - On GNOME, an AppIndicator extension, or the tray icon will not appear
+
+## Install on Windows
+
+Download `relay-tray-<version>-windows-x64-setup.exe` from [Releases](https://github.com/shim9610/relay-tray/releases) and run it. It installs for the current user without administrator rights and asks whether to run at startup. To upgrade, run the newer installer; your settings are kept.
+
+The installer is not code-signed, so Windows SmartScreen may show a warning.
 
 ## Build and run
 
@@ -38,6 +44,12 @@ cargo build --release
 ```
 
 The binary is `target/release/relay-tray` (`relay-tray.exe` on Windows). Start at login is registered with the location of the binary, so turn it off and on again if you move the file.
+
+To build the Windows installer, install Python and Inno Setup 6, then run:
+
+```
+powershell -ExecutionPolicy Bypass -File packaging/build-windows.ps1
+```
 
 Only one relay can serve a folder at a time. If `claude remote-control` is already running there in a terminal, stop it first.
 
@@ -62,20 +74,25 @@ Settings are saved in `~/.relay-tray/config.json`. Set the `RELAY_TRAY_HOME` env
 ## Known limitations
 
 - Relay state is read from the text the CLI prints. If a Claude Code update changes that text, the displayed state may be wrong while the relay itself keeps running.
-- On macOS, the relay can keep running if the tray app is force-quit. On Windows and Linux it is stopped too.
+- On macOS and Linux, if the tray, its guard, and the backup watcher are all force-killed at the same moment, a relay may be left behind. It is cleaned up the next time the app starts a relay.
 
 ## How it works
 
-The resident process owns the tray icon and the relay. The settings window is the same binary started with `--ui`, and the two exchange JSON over standard input and output.
+The resident process owns the tray icon and starts the relay through a small guard process. The guard holds a pipe to the tray, so it notices when the tray quits, crashes, or is force-killed, and then shuts the relay down. If the guard itself is killed, a Windows job object, or a backup watcher on macOS and Linux, ends the relay.
+
+The settings window is the same binary started with `--ui`, and the two exchange JSON over standard input and output.
 
 | Path | Purpose |
 |---|---|
 | `src/app.rs` | State and behavior shared by all platforms |
 | `src/relay.rs` | Runs the CLI and parses its output |
+| `src/guard.rs` | Stops the relay when the app goes away |
 | `src/auth.rs` | Checks sign-in status |
 | `src/os/` | Tray, process control, and start at login for each platform |
 | `src/ui.rs` | Settings window |
 | `src/i18n.rs` | English and Korean text |
+| `tests/orphans.rs` | Kills real processes and checks that no relay is left |
+| `packaging/` | Windows installer |
 
 The icon was generated with Higgsfield. Run `python tools/make_assets.py` (requires Pillow) to rebuild the derived files from `assets/source.png`.
 
