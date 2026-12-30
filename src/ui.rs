@@ -1,5 +1,6 @@
 //! 설정 창. 창을 닫으면 프로세스가 끝나 메모리를 모두 돌려준다.
 use crate::config::{Config, PermissionMode};
+use crate::i18n::{Language, tr, trf};
 use crate::icon;
 use crate::proto::{Cmd, Snapshot, Status, ToUi};
 use eframe::egui::*;
@@ -84,26 +85,40 @@ impl Window {
 
     fn setup(&mut self, ui: &mut Ui) {
         ui.add_space(12.0);
-        ui.label(RichText::new("처음 설정").size(24.0).strong());
-        ui.label(RichText::new("나중에 이 창에서 언제든 바꿀 수 있습니다.").weak());
+        ui.label(RichText::new(tr!("처음 설정", "Set up")).size(24.0).strong());
+        ui.label(
+            RichText::new(tr!(
+                "나중에 이 창에서 언제든 바꿀 수 있습니다.",
+                "You can change these here at any time."
+            ))
+            .weak(),
+        );
         ui.add_space(8.0);
         card(ui, |ui| {
             folder(ui, &mut self.draft);
             ui.label(
-                RichText::new("원격 세션은 이 폴더의 파일을 읽고 수정할 수 있습니다.")
-                    .small()
-                    .weak(),
+                RichText::new(tr!(
+                    "원격 세션은 이 폴더의 파일을 읽고 수정할 수 있습니다.",
+                    "Remote sessions can read and change files in this folder."
+                ))
+                .small()
+                .weak(),
             );
         });
         card(ui, |ui| {
             permission(ui, &mut self.draft, &mut self.confirm_bypass);
         });
         card(ui, |ui| {
-            toggle_row(ui, "컴퓨터 로그인 시 자동 실행", "", &mut self.draft_autostart);
+            startup(ui, &mut self.draft_autostart);
+            ui.separator();
+            language(ui, &mut self.draft);
         });
         ui.add_space(4.0);
         let ready = self.draft.relay_dir.is_some();
-        if ui.add_enabled(ready, primary("저장하고 시작")).clicked() {
+        if ui
+            .add_enabled(ready, primary(tr!("저장하고 시작", "Save and start")))
+            .clicked()
+        {
             send(Cmd::Setup {
                 config: self.draft.clone(),
                 autostart: self.draft_autostart,
@@ -111,9 +126,12 @@ impl Window {
         }
         if !ready {
             ui.label(
-                RichText::new("릴레이 폴더를 선택하면 시작할 수 있습니다.")
-                    .small()
-                    .weak(),
+                RichText::new(tr!(
+                    "릴레이 폴더를 선택하면 시작할 수 있습니다.",
+                    "Choose a relay folder to continue."
+                ))
+                .small()
+                .weak(),
             );
         }
     }
@@ -125,13 +143,20 @@ impl Window {
                 ui.horizontal(|ui| {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if ui
-                            .add_enabled(s.status == Status::Online, Button::new("지금 재시작"))
+                            .add_enabled(
+                                s.status == Status::Online,
+                                Button::new(tr!("지금 재시작", "Restart now")),
+                            )
                             .clicked()
                         {
                             self.ask(Cmd::Restart, s);
                         }
                         ui.with_layout(Layout::left_to_right(Align::Center).with_main_wrap(true), |ui| {
-                            ui.label(format!("재시작하면 적용됩니다: {}", s.pending.join(", ")));
+                            ui.label(trf!(
+                                "재시작하면 적용됩니다: {}",
+                                "Applies after a restart: {}",
+                                s.pending.join(", ")
+                            ));
                         });
                     });
                 });
@@ -145,31 +170,38 @@ impl Window {
             ui.separator();
             toggle_row(
                 ui,
-                "세션 미리 만들기",
-                "켜면 바로 접속할 수 있지만 메모리를 약 200MB 더 씁니다.",
+                tr!("세션 미리 만들기", "Start a session in advance"),
+                tr!(
+                    "켜면 바로 접속할 수 있지만 메모리를 약 200MB 더 씁니다.",
+                    "A session is ready as soon as you connect. Uses about 200 MB more memory."
+                ),
                 &mut cfg.precreate_session,
             );
+            ui.separator();
+            let mut on = s.autostart;
+            if startup(ui, &mut on) {
+                send(Cmd::SetAutostart(on));
+            }
+            ui.separator();
+            language(ui, &mut cfg);
             if cfg != s.config {
                 if let Some(state) = &mut self.state {
                     state.config = cfg.clone();
                 }
                 send(Cmd::SetConfig(cfg));
             }
-            ui.separator();
-            let mut on = s.autostart;
-            if toggle_row(ui, "컴퓨터 로그인 시 자동 실행", "", &mut on) {
-                send(Cmd::SetAutostart(on));
-            }
         });
         card(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
                     ui.label(RichText::new("Claude Code").strong());
-                    ui.label(RichText::new(s.version.as_deref().unwrap_or("버전 확인 중")).weak());
+                    ui.label(
+                        RichText::new(s.version.as_deref().unwrap_or(tr!("버전 확인 중", "Checking version"))).weak(),
+                    );
                     if let Some(days) = s.login_days {
                         let text = match days {
-                            ..=0 => "로그인이 오늘 만료됩니다".to_owned(),
-                            d => format!("로그인 {d}일 남음"),
+                            ..=0 => tr!("로그인이 오늘 만료됩니다", "Sign-in expires today").to_owned(),
+                            d => trf!("로그인 {d}일 남음", "Sign-in expires in {d}d"),
                         };
                         let soon = days <= crate::auth::WARN_DAYS;
                         let text = RichText::new(text).small();
@@ -178,14 +210,14 @@ impl Window {
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let text = if s.updating {
-                        "업데이트하는 중"
+                        tr!("업데이트하는 중", "Updating...")
                     } else {
-                        "업데이트"
+                        tr!("업데이트", "Update")
                     };
                     if ui.add_enabled(!s.updating, Button::new(text)).clicked() {
                         send(Cmd::Update);
                     }
-                    if s.status != Status::NeedsLogin && ui.button("다시 로그인").clicked() {
+                    if s.status != Status::NeedsLogin && ui.button(tr!("다시 로그인", "Sign in again")).clicked() {
                         send(Cmd::Login);
                     }
                 });
@@ -195,7 +227,7 @@ impl Window {
             }
         });
         card(ui, |ui| {
-            CollapsingHeader::new("최근 로그").show(ui, |ui| {
+            CollapsingHeader::new(tr!("최근 로그", "Recent log")).show(ui, |ui| {
                 ScrollArea::vertical()
                     .max_height(160.0)
                     .stick_to_bottom(true)
@@ -218,7 +250,7 @@ impl Window {
             ui.label(RichText::new(s.status.label()).size(20.0).strong());
             if let Some((n, max)) = s.sessions.filter(|_| s.status == Status::Online) {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.label(RichText::new(format!("세션 {n} / {max}")).weak());
+                    ui.label(RichText::new(trf!("세션 {n} / {max}", "Sessions {n} / {max}")).weak());
                 });
             }
         });
@@ -228,35 +260,44 @@ impl Window {
         ui.add_space(4.0);
         if self.confirm.is_some() {
             let n = s.sessions.map_or(0, |c| c.0);
-            ui.label(format!("열려 있는 세션 {n}개의 연결이 끊어집니다."));
+            ui.label(trf!(
+                "열려 있는 세션 {n}개의 연결이 끊어집니다.",
+                "This disconnects open sessions: {n}."
+            ));
             ui.horizontal(|ui| {
-                if ui.add(primary("계속")).clicked()
+                if ui.add(primary(tr!("계속", "Continue"))).clicked()
                     && let Some(cmd) = self.confirm.take()
                 {
                     send(cmd);
                 }
-                if ui.button("취소").clicked() {
+                if ui.button(tr!("취소", "Cancel")).clicked() {
                     self.confirm = None;
                 }
             });
             return;
         }
         ui.horizontal(|ui| {
-            if s.status == Status::NeedsTrust && ui.add(primary("터미널에서 승인")).clicked() {
+            if s.status == Status::NeedsTrust
+                && ui.add(primary(tr!("터미널에서 승인", "Approve in terminal"))).clicked()
+            {
                 send(Cmd::OpenTrust);
             }
-            if s.status == Status::NeedsLogin && ui.add(primary("브라우저로 로그인")).clicked() {
+            if s.status == Status::NeedsLogin
+                && ui
+                    .add(primary(tr!("브라우저로 로그인", "Sign in with browser")))
+                    .clicked()
+            {
                 send(Cmd::Login);
             }
             if s.status.active() {
                 if ui
-                    .add_enabled(s.status != Status::Stopping, Button::new("중지"))
+                    .add_enabled(s.status != Status::Stopping, Button::new(tr!("중지", "Stop")))
                     .clicked()
                 {
                     self.ask(Cmd::Stop, s);
                 }
                 if ui
-                    .add_enabled(s.status == Status::Online, Button::new("재시작"))
+                    .add_enabled(s.status == Status::Online, Button::new(tr!("재시작", "Restart")))
                     .clicked()
                 {
                     self.ask(Cmd::Restart, s);
@@ -264,15 +305,15 @@ impl Window {
             } else {
                 let blocked = matches!(s.status, Status::NeedsTrust | Status::NeedsLogin);
                 let button = if blocked {
-                    Button::new("다시 시도")
+                    Button::new(tr!("다시 시도", "Try again"))
                 } else {
-                    primary("시작")
+                    primary(tr!("시작", "Start"))
                 };
                 if ui.add(button).clicked() {
                     send(if blocked { Cmd::Restart } else { Cmd::Start });
                 }
             }
-            if s.url.is_some() && ui.button("웹에서 열기").clicked() {
+            if s.url.is_some() && ui.button(tr!("웹에서 열기", "Open in browser")).clicked() {
                 send(Cmd::OpenWeb);
             }
         });
@@ -306,13 +347,16 @@ impl eframe::App for Window {
             .frame(Frame::new().fill(bg).inner_margin(16))
             .show(ui, |ui| {
                 let Some(state) = self.state.clone() else { return };
-                ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                    if state.config.relay_dir.is_none() {
-                        self.setup(ui)
-                    } else {
-                        self.main(ui, &state)
-                    }
-                });
+                let setup = state.config.relay_dir.is_none();
+                if setup {
+                    self.draft.language
+                } else {
+                    state.config.language
+                }
+                .apply();
+                ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| if setup { self.setup(ui) } else { self.main(ui, &state) });
             });
     }
 }
@@ -338,12 +382,12 @@ fn folder(ui: &mut Ui, cfg: &mut Config) {
     ui.horizontal(|ui| {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let text = if cfg.relay_dir.is_some() {
-                "변경"
+                tr!("변경", "Change")
             } else {
-                "폴더 선택"
+                tr!("폴더 선택", "Choose folder")
             };
             if ui.button(text).clicked() {
-                let mut dialog = rfd::FileDialog::new().set_title("릴레이 폴더 선택");
+                let mut dialog = rfd::FileDialog::new().set_title(tr!("릴레이 폴더 선택", "Choose relay folder"));
                 if let Some(dir) = &cfg.relay_dir {
                     dialog = dialog.set_directory(dir);
                 }
@@ -352,19 +396,49 @@ fn folder(ui: &mut Ui, cfg: &mut Config) {
                 }
             }
             ui.with_layout(Layout::top_down(Align::Min), |ui| {
-                ui.label(RichText::new("릴레이 폴더").strong());
+                ui.label(RichText::new(tr!("릴레이 폴더", "Relay folder")).strong());
                 let path = cfg
                     .relay_dir
                     .as_ref()
-                    .map_or("선택 안 됨".into(), |d| d.display().to_string());
+                    .map_or(tr!("선택 안 됨", "Not selected").into(), |d| {
+                        d.display().to_string()
+                    });
                 ui.add(Label::new(RichText::new(&path).weak()).truncate());
             });
         });
     });
 }
 
+fn startup(ui: &mut Ui, on: &mut bool) -> bool {
+    toggle_row(
+        ui,
+        tr!("시작프로그램에 등록", "Run at startup"),
+        tr!(
+            "컴퓨터에 로그인하면 자동으로 실행되어 릴레이를 켭니다.",
+            "Starts the app and the relay when you sign in to this computer."
+        ),
+        on,
+    )
+}
+
+fn language(ui: &mut Ui, cfg: &mut Config) {
+    ui.horizontal(|ui| {
+        // 언어를 잘못 골라도 찾을 수 있게 두 언어로 표시한다.
+        ui.label(RichText::new("언어 / Language").strong());
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ComboBox::from_id_salt("language")
+                .selected_text(cfg.language.label())
+                .show_ui(ui, |ui| {
+                    for l in Language::ALL {
+                        ui.selectable_value(&mut cfg.language, l, l.label());
+                    }
+                });
+        });
+    });
+}
+
 fn permission(ui: &mut Ui, cfg: &mut Config, confirm: &mut bool) {
-    ui.label(RichText::new("권한 모드").strong());
+    ui.label(RichText::new(tr!("권한 모드", "Permission mode")).strong());
     let mut mode = cfg.permission_mode;
     ComboBox::from_id_salt("permission")
         .width(ui.available_width())
@@ -382,14 +456,18 @@ fn permission(ui: &mut Ui, cfg: &mut Config, confirm: &mut bool) {
     }
     if *confirm {
         ui.add(
-            Label::new("원격 세션이 확인 없이 명령을 실행하고 파일을 지울 수 있습니다. 이 모드를 사용할까요?").wrap(),
+            Label::new(tr!(
+                "원격 세션이 확인 없이 명령을 실행하고 파일을 지울 수 있습니다. 이 모드를 사용할까요?",
+                "Remote sessions will be able to run commands and delete files without asking. Use this mode?"
+            ))
+            .wrap(),
         );
         ui.horizontal(|ui| {
-            if ui.button("사용").clicked() {
+            if ui.button(tr!("사용", "Use")).clicked() {
                 cfg.permission_mode = PermissionMode::BypassPermissions;
                 *confirm = false;
             }
-            if ui.button("취소").clicked() {
+            if ui.button(tr!("취소", "Cancel")).clicked() {
                 *confirm = false;
             }
         });

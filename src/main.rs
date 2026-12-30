@@ -3,6 +3,7 @@
 mod app;
 mod auth;
 mod config;
+mod i18n;
 mod icon;
 mod os;
 mod proto;

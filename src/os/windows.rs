@@ -12,6 +12,7 @@ use std::process::{Child, Command};
 use std::ptr::{null, null_mut};
 use std::time::Instant;
 use windows_sys::Win32::Foundation::*;
+use windows_sys::Win32::Globalization::GetUserDefaultUILanguage;
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::Console::*;
 use windows_sys::Win32::System::JobObjects::*;
@@ -123,6 +124,11 @@ pub fn clock() -> String {
         GetLocalTime(&mut t);
         format!("{:02}:{:02}:{:02}", t.wHour, t.wMinute, t.wSecond)
     }
+}
+
+pub fn system_is_korean() -> bool {
+    const LANG_KOREAN: u16 = 0x12;
+    unsafe { GetUserDefaultUILanguage() & 0x3ff == LANG_KOREAN }
 }
 
 pub fn open_url(url: &str) {

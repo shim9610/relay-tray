@@ -34,6 +34,18 @@ pub fn search_path() -> Option<OsString> {
     .clone()
 }
 
+pub fn system_is_korean() -> bool {
+    // 출력 예: ( "ko-KR", "en-US" )
+    let out = Command::new("/usr/bin/defaults")
+        .args(["read", "-g", "AppleLanguages"])
+        .output();
+    out.is_ok_and(|o| {
+        let text = String::from_utf8_lossy(&o.stdout).into_owned();
+        text.trim_start_matches(|c: char| !c.is_ascii_alphabetic())
+            .starts_with("ko")
+    })
+}
+
 pub fn open_url(url: &str) {
     let _ = Command::new("/usr/bin/open").arg(url).status();
 }

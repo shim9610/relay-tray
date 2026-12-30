@@ -1,3 +1,4 @@
+use crate::i18n::{Language, tr};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -41,13 +42,13 @@ impl PermissionMode {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Inherit => "기본값 (Claude 설정 따름)",
-            Self::Default => "매번 확인",
-            Self::AcceptEdits => "파일 편집 자동 승인",
-            Self::Plan => "계획 모드",
-            Self::Auto => "자동 모드",
-            Self::DontAsk => "묻지 않고 거부",
-            Self::BypassPermissions => "모든 권한 확인 생략",
+            Self::Inherit => tr!("기본값 (Claude 설정 따름)", "Default (use Claude settings)"),
+            Self::Default => tr!("매번 확인", "Ask every time"),
+            Self::AcceptEdits => tr!("파일 편집 자동 승인", "Accept file edits"),
+            Self::Plan => tr!("계획 모드", "Plan mode"),
+            Self::Auto => tr!("자동 모드", "Auto mode"),
+            Self::DontAsk => tr!("묻지 않고 거부", "Deny without asking"),
+            Self::BypassPermissions => tr!("모든 권한 확인 생략", "Skip all permission checks"),
         }
     }
 }
@@ -59,6 +60,7 @@ pub struct Config {
     pub relay_dir: Option<PathBuf>,
     pub permission_mode: PermissionMode,
     pub precreate_session: bool,
+    pub language: Language,
 }
 
 pub fn home() -> PathBuf {
@@ -112,6 +114,7 @@ mod tests {
             relay_dir: Some("C:\\작업 폴더".into()),
             permission_mode: PermissionMode::Plan,
             precreate_session: true,
+            language: Language::English,
         };
         cfg.save(&file).unwrap();
         cfg.save(&file).unwrap();

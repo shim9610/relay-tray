@@ -11,14 +11,14 @@ A small tray app that keeps [Claude Code](https://code.claude.com/docs) Remote C
 | Windows 11 | Built and tested |
 | macOS, Linux | Compile checks only. Not yet run on a real machine |
 
-The interface is currently in Korean only.
+The interface is available in English and Korean. It follows the system language, and you can switch in the window.
 
 ## Features
 
 - Tray icon showing the relay state, with start, stop, and restart
 - Folder picker on first run. You can change the folder later in the settings window
 - Permission mode setting. By default the app passes no option, so your existing Claude Code settings apply
-- Optional start at login
+- Optional run at startup, switched on or off in the window
 - One-click `claude update`
 - Sign-in expiry detection, with a reminder in the last 3 days. The relay resumes after you sign in again
 - Automatic restart after a crash, waiting 5 seconds, 30 seconds, then 2 minutes. It stops after 5 failures in a row
@@ -75,6 +75,7 @@ The resident process owns the tray icon and the relay. The settings window is th
 | `src/auth.rs` | Checks sign-in status |
 | `src/os/` | Tray, process control, and start at login for each platform |
 | `src/ui.rs` | Settings window |
+| `src/i18n.rs` | English and Korean text |
 
 The icon was generated with Higgsfield. Run `python tools/make_assets.py` (requires Pillow) to rebuild the derived files from `assets/source.png`.
 

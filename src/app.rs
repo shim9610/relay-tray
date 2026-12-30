@@ -1,6 +1,7 @@
 //! 트레이 앱의 상태와 동작. OS와 무관하며, 이벤트나 예약 시각이 왔을 때만 실행된다.
 use crate::auth::{self, Auth};
 use crate::config::{self, Config};
+use crate::i18n::{tr, trf};
 use crate::os;
 use crate::proto::{Cmd, Snapshot, Status, ToUi};
 use crate::relay::{self, Info, Output, Relay, thread};
@@ -97,28 +98,32 @@ impl View {
         let mut m = vec![
             Label(self.tip.clone()),
             Line,
-            Item(MenuId::Open, "열기", true),
-            Item(MenuId::Web, "웹에서 열기", self.web),
+            Item(MenuId::Open, tr!("열기", "Open"), true),
+            Item(MenuId::Web, tr!("웹에서 열기", "Open in browser"), self.web),
             Line,
         ];
         if s == Status::NeedsLogin {
-            m.push(Item(MenuId::Login, "로그인", true));
+            m.push(Item(MenuId::Login, tr!("로그인", "Sign in"), true));
         }
-        let toggle = if s.active() { "중지" } else { "시작" };
+        let toggle = if s.active() {
+            tr!("중지", "Stop")
+        } else {
+            tr!("시작", "Start")
+        };
         m.extend([
             Item(MenuId::Toggle, toggle, self.configured && s != Status::Stopping),
-            Item(MenuId::Restart, "재시작", s == Status::Online),
+            Item(MenuId::Restart, tr!("재시작", "Restart"), s == Status::Online),
             Item(
                 MenuId::Update,
                 if self.updating {
-                    "업데이트하는 중"
+                    tr!("업데이트하는 중", "Updating...")
                 } else {
-                    "업데이트"
+                    tr!("업데이트", "Update")
                 },
                 !self.updating,
             ),
             Line,
-            Item(MenuId::Quit, "종료", true),
+            Item(MenuId::Quit, tr!("종료", "Quit"), true),
         ]);
         m
     }
@@ -169,6 +174,7 @@ pub struct App<S: Shell> {
 impl<S: Shell> App<S> {
     pub fn new(shell: S, poster: Poster, rx: Receiver<Event>, open_ui: bool) -> Self {
         let config = Config::load(&config::path());
+        config.language.apply();
         let first_run = config.relay_dir.is_none();
         let mut app = Self {
             shell,
@@ -230,8 +236,10 @@ impl<S: Shell> App<S> {
     pub fn view(&self) -> View {
         let s = &self.snap;
         let tip = match s.sessions {
-            Some((n, _)) if s.status == Status::Online => format!("Claude 릴레이: 연결됨, 세션 {n}개"),
-            _ => format!("Claude 릴레이: {}", s.status.label()),
+            Some((n, _)) if s.status == Status::Online => {
+                trf!("릴레이: 연결됨, 세션 {n}개", "Relay: Connected, sessions: {n}")
+            }
+            _ => trf!("릴레이: {}", "Relay: {}", s.status.label()),
         };
         View {
             status: s.status,
@@ -295,9 +303,15 @@ impl<S: Shell> App<S> {
             Event::Updated(result, version) => {
                 self.snap.updating = false;
                 self.snap.notice = match result {
-                    Err(e) => format!("업데이트 실패: {e}"),
-                    Ok(()) if self.snap.version == version => "이미 최신 버전입니다.".into(),
-                    Ok(()) => format!("{} 버전으로 업데이트했습니다.", version.as_deref().unwrap_or("새")),
+                    Err(e) => trf!("업데이트 실패: {e}", "Update failed: {e}"),
+                    Ok(()) if self.snap.version == version => {
+                        tr!("이미 최신 버전입니다.", "Already up to date.").into()
+                    }
+                    Ok(()) => trf!(
+                        "{} 버전으로 업데이트했습니다.",
+                        "Updated to version {}.",
+                        version.as_deref().unwrap_or("?")
+                    ),
                 };
                 self.write_log(self.snap.notice.clone());
                 self.snap.version = version;
@@ -383,23 +397,27 @@ impl<S: Shell> App<S> {
     fn terminal(&mut self, dir: PathBuf, args: &[&str]) {
         let result = match relay::claude_path() {
             Some(exe) => os::open_terminal(&dir, &exe, args, self.poster.clone()).map_err(|e| e.to_string()),
-            None => Err("Claude Code가 설치되어 있지 않습니다.".into()),
+            None => Err(tr!("Claude Code가 설치되어 있지 않습니다.", "Claude Code is not installed.").into()),
         };
         if let Err(e) = result {
-            self.snap.notice = format!("터미널을 열지 못했습니다: {e}");
+            self.snap.notice = trf!("터미널을 열지 못했습니다: {e}", "Could not open a terminal: {e}");
         }
     }
 
     fn set_config(&mut self, config: Config) {
         if let Err(e) = config.save(&config::path()) {
-            self.snap.notice = format!("설정을 저장하지 못했습니다: {e}");
+            self.snap.notice = trf!("설정을 저장하지 못했습니다: {e}", "Could not save settings: {e}");
         }
+        config.language.apply();
         self.snap.config = config;
     }
 
     fn set_autostart(&mut self, on: bool) {
         if let Err(e) = os::set_autostart(on) {
-            self.snap.notice = format!("자동 실행 설정 실패: {e}");
+            self.snap.notice = trf!(
+                "시작프로그램 등록을 바꾸지 못했습니다: {e}",
+                "Could not change the startup setting: {e}"
+            );
         }
         self.snap.autostart = os::autostart_enabled();
     }
@@ -437,12 +455,16 @@ impl<S: Shell> App<S> {
                 self.relay = Some(relay);
                 self.running_version = None;
                 self.snap.status = Status::Starting;
-                self.write_log("릴레이를 시작했습니다.".into());
+                self.write_log(tr!("릴레이를 시작했습니다.", "Relay started.").into());
                 self.query_version();
             }
             Err(e) => {
                 self.write_log(e.clone());
-                self.fail(Status::Failed, "릴레이를 시작하지 못했습니다", e);
+                self.fail(
+                    Status::Failed,
+                    tr!("릴레이를 시작하지 못했습니다", "Could not start the relay"),
+                    e,
+                );
             }
         }
     }
@@ -488,7 +510,7 @@ impl<S: Shell> App<S> {
                 }
                 self.snap.status = s;
                 self.snap.detail.clear();
-                self.write_log(format!("상태: {}", s.label()));
+                self.write_log(trf!("상태: {}", "Status: {}", s.label()));
             }
             Info::Capacity(a, b) => self.snap.sessions = Some((a, b)),
             Info::Url(url) => self.snap.url = Some(url),
@@ -501,7 +523,7 @@ impl<S: Shell> App<S> {
                 }
             }
             Info::AlreadyServed => {
-                self.last_error = "이 폴더의 릴레이가 이미 실행 중입니다. 터미널에서 켠 릴레이가 있으면 종료하세요. 방금 비정상 종료됐다면 1~2분 뒤 자동으로 연결됩니다.".into();
+                self.last_error = tr!("이 폴더의 릴레이가 이미 실행 중입니다. 터미널에서 켠 릴레이가 있으면 종료하세요. 방금 비정상 종료됐다면 1~2분 뒤 자동으로 연결됩니다.", "A relay is already running for this folder. If you started one in a terminal, stop it. If one just crashed, this connects by itself in a minute or two.").into();
                 self.snap.detail = self.last_error.clone();
                 self.write_log(line);
             }
@@ -524,7 +546,11 @@ impl<S: Shell> App<S> {
         self.running_version = None;
         self.snap.sessions = None;
         self.snap.url = None;
-        self.write_log(format!("릴레이가 종료됐습니다 (코드 {}).", code.unwrap_or(-1)));
+        self.write_log(trf!(
+            "릴레이가 종료됐습니다 (코드 {}).",
+            "Relay exited (code {}).",
+            code.unwrap_or(-1)
+        ));
         match self.after {
             After::Quit => {
                 self.snap.status = Status::Stopped;
@@ -537,8 +563,8 @@ impl<S: Shell> App<S> {
             After::Restart => self.start(),
             After::Retry if self.not_trusted => self.fail(
                 Status::NeedsTrust,
-                "폴더 승인이 필요합니다",
-                "이 폴더를 처음 사용합니다. 터미널을 열어 신뢰 여부를 승인하세요. 터미널을 닫으면 자동으로 다시 시작합니다.".into(),
+                tr!("폴더 승인이 필요합니다", "Folder needs your approval"),
+                tr!("이 폴더를 처음 사용합니다. 터미널을 열어 신뢰 여부를 승인하세요. 터미널을 닫으면 자동으로 다시 시작합니다.", "Claude Code has not used this folder before. Open the terminal and approve the trust prompt. The relay starts again when you close it.").into(),
             ),
             After::Retry if self.snap.status == Status::NeedsLogin => {}
             After::Retry => self.retry(),
@@ -552,15 +578,28 @@ impl<S: Shell> App<S> {
         self.query_auth();
         if self.failures >= relay::MAX_FAILURES {
             let detail = if self.last_error.is_empty() {
-                "릴레이가 반복해서 종료되어 재시작을 멈췄습니다.".into()
+                tr!(
+                    "릴레이가 반복해서 종료되어 재시작을 멈췄습니다.",
+                    "The relay kept exiting, so restarts were stopped."
+                )
+                .into()
             } else {
                 self.last_error.clone()
             };
-            self.fail(Status::Failed, "릴레이를 유지하지 못했습니다", detail);
+            self.fail(
+                Status::Failed,
+                tr!("릴레이를 유지하지 못했습니다", "Could not keep the relay running"),
+                detail,
+            );
         } else {
             let wait = relay::backoff(self.failures);
             self.snap.status = Status::Waiting;
-            self.snap.detail = format!("{}초 뒤 다시 시작합니다. {}", wait.as_secs(), self.last_error);
+            self.snap.detail = trf!(
+                "{}초 뒤 다시 시작합니다. {}",
+                "Restarting in {} seconds. {}",
+                wait.as_secs(),
+                self.last_error
+            );
             self.arm(Timer::Retry, wait);
         }
     }
@@ -577,25 +616,36 @@ impl<S: Shell> App<S> {
                 Status::NeedsLogin | Status::Stopped | Status::Stopping | Status::NeedsTrust
             ) {
                 self.disarm(Timer::Retry);
-                self.write_log("로그인이 만료됐습니다.".into());
+                self.write_log(tr!("로그인이 만료됐습니다.", "Sign-in expired.").into());
                 self.fail(
                     Status::NeedsLogin,
-                    "Claude 로그인이 필요합니다",
-                    "로그인이 만료됐거나 로그아웃됐습니다. 다시 로그인하면 릴레이가 자동으로 이어집니다.".into(),
+                    tr!("Claude 로그인이 필요합니다", "Sign in to Claude again"),
+                    tr!(
+                        "로그인이 만료됐거나 로그아웃됐습니다. 다시 로그인하면 릴레이가 자동으로 이어집니다.",
+                        "Your sign-in expired or you signed out. The relay resumes after you sign in again."
+                    )
+                    .into(),
                 );
             }
         } else if status == Status::NeedsLogin {
-            self.write_log("로그인을 확인했습니다.".into());
+            self.write_log(tr!("로그인을 확인했습니다.", "Sign-in confirmed.").into());
             self.command(Cmd::Restart);
         } else if let Some(days) = self.snap.login_days.filter(|d| *d <= auth::WARN_DAYS) {
-            let when = if days <= 0 {
-                "오늘".into()
+            let text = if days <= 0 {
+                tr!(
+                    "오늘 만료됩니다. 창에서 미리 다시 로그인할 수 있습니다.",
+                    "It expires today. You can sign in again from the window."
+                )
+                .to_owned()
             } else {
-                format!("{days}일 뒤")
+                trf!(
+                    "{days}일 뒤 만료됩니다. 창에서 미리 다시 로그인할 수 있습니다.",
+                    "Days left: {days}. You can sign in again from the window."
+                )
             };
             self.shell.notify(
-                "Claude 로그인이 곧 만료됩니다",
-                &format!("{when} 만료됩니다. 창에서 미리 다시 로그인할 수 있습니다."),
+                tr!("Claude 로그인이 곧 만료됩니다", "Your Claude sign-in expires soon"),
+                &text,
             );
         }
     }
@@ -616,10 +666,16 @@ impl<S: Shell> App<S> {
         let version =
             self.running_version.is_some() && self.snap.version.is_some() && self.running_version != self.snap.version;
         [
-            (old.relay_dir != new.relay_dir, "릴레이 폴더"),
-            (old.permission_mode != new.permission_mode, "권한 모드"),
-            (old.precreate_session != new.precreate_session, "세션 미리 만들기"),
-            (version, "새 버전"),
+            (old.relay_dir != new.relay_dir, tr!("릴레이 폴더", "Relay folder")),
+            (
+                old.permission_mode != new.permission_mode,
+                tr!("권한 모드", "Permission mode"),
+            ),
+            (
+                old.precreate_session != new.precreate_session,
+                tr!("세션 미리 만들기", "Start a session in advance"),
+            ),
+            (version, tr!("새 버전", "New version")),
         ]
         .into_iter()
         .filter(|p| p.0)

@@ -1,5 +1,6 @@
 //! `claude remote-control` 프로세스 실행과 출력 해석.
 use crate::config::{Config, home};
+use crate::i18n::{tr, trf};
 use crate::os::{self, Group};
 use crate::proto::Status;
 use std::io::{BufRead, BufReader, Read};
@@ -32,9 +33,16 @@ pub struct Relay {
 
 impl Relay {
     pub fn spawn(config: &Config, on_output: impl Fn(Output) + Clone + Send + 'static) -> Result<Self, String> {
-        let dir = config.relay_dir.as_ref().ok_or("릴레이 폴더를 먼저 설정하세요.")?;
+        let dir = config
+            .relay_dir
+            .as_ref()
+            .ok_or(tr!("릴레이 폴더를 먼저 설정하세요.", "Choose a relay folder first."))?;
         if !dir.is_dir() {
-            return Err(format!("릴레이 폴더를 찾을 수 없습니다: {}", dir.display()));
+            return Err(trf!(
+                "릴레이 폴더를 찾을 수 없습니다: {}",
+                "Relay folder not found: {}",
+                dir.display()
+            ));
         }
         let mut cmd = claude()?;
         cmd.args(args(config))
@@ -43,12 +51,17 @@ impl Relay {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         os::prepare_relay(&mut cmd);
-        let mut child = cmd.spawn().map_err(|e| format!("claude 실행 실패: {e}"))?;
+        let mut child = cmd
+            .spawn()
+            .map_err(|e| trf!("claude 실행 실패: {e}", "Could not run claude: {e}"))?;
         let group = match Group::new(&child) {
             Ok(group) => group,
             Err(e) => {
                 let _ = child.kill();
-                return Err(format!("프로세스 관리 설정 실패: {e}"));
+                return Err(trf!(
+                    "프로세스 관리 설정 실패: {e}",
+                    "Could not set up process control: {e}"
+                ));
             }
         };
         let pid = child.id();
@@ -133,7 +146,10 @@ pub fn clean_env(cmd: &mut Command) {
 }
 
 pub fn claude() -> Result<Command, String> {
-    let mut cmd = Command::new(claude_path().ok_or("Claude Code가 설치되어 있지 않습니다.")?);
+    let mut cmd = Command::new(claude_path().ok_or(tr!(
+        "Claude Code가 설치되어 있지 않습니다.",
+        "Claude Code is not installed."
+    ))?);
     clean_env(&mut cmd);
     os::hide_console(&mut cmd);
     Ok(cmd)
@@ -164,7 +180,7 @@ pub fn update() -> Result<(), String> {
         .lines()
         .map(str::trim)
         .find(|l| !l.is_empty())
-        .unwrap_or("알 수 없는 오류")
+        .unwrap_or(tr!("알 수 없는 오류", "Unknown error"))
         .to_owned())
 }
 

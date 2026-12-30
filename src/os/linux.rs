@@ -1,5 +1,6 @@
 use super::unix::*;
 use crate::app::{App, Event, MenuItem, Poster, Shell, View};
+use crate::i18n::tr;
 use crate::{config, icon};
 use ksni::blocking::{Handle, TrayMethods};
 use std::ffi::OsString;
@@ -11,6 +12,13 @@ use std::time::Instant;
 
 pub fn search_path() -> Option<OsString> {
     std::env::var_os("PATH")
+}
+
+pub fn system_is_korean() -> bool {
+    ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .into_iter()
+        .find_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty()))
+        .is_some_and(|v| v.starts_with("ko"))
 }
 
 pub fn open_url(url: &str) {
@@ -41,7 +49,10 @@ pub fn open_terminal(dir: &Path, exe: &Path, args: &[&str], _: Poster) -> io::Re
     }
     Err(io::Error::new(
         io::ErrorKind::NotFound,
-        "터미널 앱을 찾을 수 없습니다. TERMINAL 환경 변수로 지정하세요.",
+        tr!(
+            "터미널 앱을 찾을 수 없습니다. TERMINAL 환경 변수로 지정하세요.",
+            "No terminal app found. Set the TERMINAL environment variable."
+        ),
     ))
 }
 

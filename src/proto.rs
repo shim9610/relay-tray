@@ -1,5 +1,6 @@
 //! 트레이와 UI 프로세스가 표준 입출력으로 주고받는 JSON 한 줄 메시지.
 use crate::config::Config;
+use crate::i18n::tr;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -19,14 +20,14 @@ pub enum Status {
 impl Status {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Stopped => "중지됨",
-            Self::Starting => "연결 중",
-            Self::Online => "연결됨",
-            Self::Stopping => "중지하는 중",
-            Self::Waiting => "재시작 대기 중",
-            Self::NeedsTrust => "폴더 승인 필요",
-            Self::NeedsLogin => "로그인 필요",
-            Self::Failed => "오류",
+            Self::Stopped => tr!("중지됨", "Stopped"),
+            Self::Starting => tr!("연결 중", "Connecting"),
+            Self::Online => tr!("연결됨", "Connected"),
+            Self::Stopping => tr!("중지하는 중", "Stopping"),
+            Self::Waiting => tr!("재시작 대기 중", "Waiting to restart"),
+            Self::NeedsTrust => tr!("폴더 승인 필요", "Folder approval needed"),
+            Self::NeedsLogin => tr!("로그인 필요", "Sign-in needed"),
+            Self::Failed => tr!("오류", "Error"),
         }
     }
 
