@@ -9,7 +9,7 @@ A small tray app that keeps [Claude Code](https://code.claude.com/docs) Remote C
 | Platform | State |
 |---|---|
 | Windows 11 | Built and tested |
-| macOS, Linux | Compile checks only. Not yet run on a real machine |
+| macOS, Linux | Built, installed, and run in CI with a stand-in for the `claude` command. Not yet used daily on a real desktop |
 
 The interface is available in English and Korean. It follows the system language, and you can switch in the window.
 
@@ -31,11 +31,21 @@ On Windows 11 the tray process used about 3 MB of private memory and no measurab
 - Rust 1.95 or later, only to build from source
 - On GNOME, an AppIndicator extension, or the tray icon will not appear
 
-## Install on Windows
+## Install
 
-Download `relay-tray-<version>-windows-x64-setup.exe` from [Releases](https://github.com/shim9610/relay-tray/releases) and run it. It installs for the current user without administrator rights and asks whether to run at startup. To upgrade, run the newer installer; your settings are kept.
+Download the file for your system from [Releases](https://github.com/shim9610/relay-tray/releases). Your settings are kept when you upgrade.
 
-The installer is not code-signed, so Windows SmartScreen may show a warning.
+**Windows:** run `relay-tray-<version>-windows-x64-setup.exe`. It installs for the current user without administrator rights and asks whether to run at startup. The installer is not code-signed, so Windows SmartScreen may show a warning.
+
+**macOS 11 or later, Intel and Apple silicon:** open `relay-tray-<version>-macos-universal.dmg` and drag Relay Tray to Applications. The app is not notarized by Apple, so macOS blocks it the first time. Try to open it once, then go to System Settings > Privacy & Security and choose Open Anyway. The app appears in the menu bar, not in the Dock.
+
+**Debian and Ubuntu, 64-bit Intel/AMD, Ubuntu 22.04 or later:**
+
+```
+sudo apt install ./relay-tray_<version>_amd64.deb
+```
+
+After an upgrade, quit the app and open it again to use the new version. Before removing the package, turn off "Run at startup" in the window.
 
 ## Build and run
 
@@ -45,11 +55,13 @@ cargo build --release
 
 The binary is `target/release/relay-tray` (`relay-tray.exe` on Windows). Start at login is registered with the location of the binary, so turn it off and on again if you move the file.
 
-To build the Windows installer, install Python and Inno Setup 6, then run:
+Each package is built on its own system and needs Python. The Windows installer also needs Inno Setup 6.
 
-```
-powershell -ExecutionPolicy Bypass -File packaging/build-windows.ps1
-```
+| Package | Command |
+|---|---|
+| Windows installer | `powershell -ExecutionPolicy Bypass -File packaging/build-windows.ps1` |
+| macOS dmg | `bash packaging/build-macos.sh` |
+| Debian package | `bash packaging/build-linux.sh` |
 
 Only one relay can serve a folder at a time. If `claude remote-control` is already running there in a terminal, stop it first.
 
@@ -92,7 +104,8 @@ The settings window is the same binary started with `--ui`, and the two exchange
 | `src/ui.rs` | Settings window |
 | `src/i18n.rs` | English and Korean text |
 | `tests/orphans.rs` | Kills real processes and checks that no relay is left |
-| `packaging/` | Windows installer |
+| `tests/app.rs` | Does the same with the whole app on macOS and Linux |
+| `packaging/` | Windows, macOS, and Debian packages |
 
 The icon was generated with Higgsfield. Run `python tools/make_assets.py` (requires Pillow) to rebuild the derived files from `assets/source.png`.
 
