@@ -49,7 +49,7 @@ impl Relay {
             ));
         }
         let failed = |e: std::io::Error| trf!("claude 실행 실패: {e}", "Could not run claude: {e}");
-        let mut cmd = Command::new(std::env::current_exe().map_err(failed)?);
+        let mut cmd = Command::new(crate::config::exe().map_err(failed)?);
         clean_env(&mut cmd);
         os::detach(&mut cmd);
         let mut child = cmd

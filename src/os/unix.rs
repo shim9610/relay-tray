@@ -282,7 +282,7 @@ pub fn quote(s: &str) -> String {
 
 /// 터미널에서 돌릴 스크립트. 터미널 앱마다 종료를 기다리는 방법이 달라 끝나면 소켓으로 알린다.
 pub fn terminal_script(dir: &Path, exe: &Path, args: &[&str]) -> io::Result<PathBuf> {
-    let me = std::env::current_exe()?;
+    let me = config::exe()?;
     let path = config::dir().join("terminal.command");
     let q = |p: &Path| quote(&p.to_string_lossy());
     let text = format!(

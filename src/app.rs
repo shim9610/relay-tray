@@ -716,7 +716,7 @@ impl<S: Shell> App<S> {
         self.snap.autostart = os::autostart_enabled();
         self.query_version();
         self.query_auth();
-        let child = std::env::current_exe().and_then(|exe| {
+        let child = config::exe().and_then(|exe| {
             Command::new(exe)
                 .arg("--ui")
                 .stdin(Stdio::piped())

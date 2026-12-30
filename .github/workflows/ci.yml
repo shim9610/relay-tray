@@ -22,34 +22,62 @@ jobs:
       - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
+      # 새 린트가 생겨 위 단계가 실패해도 시험 결과는 본다.
       # 고아 프로세스 시험이 실제 앱을 띄우므로 Linux에는 세션 버스가 필요하다.
-      - run: ${{ runner.os == 'Linux' && 'dbus-run-session -- ' || '' }}cargo test --locked --no-fail-fast
+      - if: ${{ !cancelled() }}
+        run: ${{ runner.os == 'Linux' && 'dbus-run-session -- ' || '' }}cargo test --locked --no-fail-fast
 
-  package:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest, ubuntu-latest]
-    runs-on: ${{ matrix.os }}
+  windows:
+    runs-on: windows-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal && rustup default stable
       - run: cargo build --release --locked
-      - name: macOS 앱 번들
-        if: runner.os == 'macOS'
-        run: |
-          app="target/release/Relay Tray.app/Contents"
-          mkdir -p "$app/MacOS" "$app/Resources"
-          cp target/release/relay-tray "$app/MacOS/"
-          cp assets/icon.icns "$app/Resources/"
-          cp packaging/Info.plist "$app/"
-          codesign --force --sign - "target/release/Relay Tray.app"
-          tar -C target/release -czf target/release/relay-tray-macos.tar.gz "Relay Tray.app"
       - uses: actions/upload-artifact@v4
         with:
-          name: relay-tray-${{ runner.os }}
-          path: |
-            target/release/relay-tray.exe
-            target/release/relay-tray-macos.tar.gz
-            ${{ runner.os == 'Linux' && 'target/release/relay-tray' || '' }}
+          name: windows
+          path: target/release/relay-tray.exe
+
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: bash packaging/build-macos.sh
+      - name: dmg에서 설치해 실행
+        run: |
+          hdiutil attach -nobrowse -mountpoint /tmp/dmg target/installer/*.dmg
+          cp -R "/tmp/dmg/Relay Tray.app" /Applications/
+          hdiutil detach /tmp/dmg
+          codesign --verify --deep --strict "/Applications/Relay Tray.app"
+          bash packaging/smoke.sh "/Applications/Relay Tray.app/Contents/MacOS/relay-tray" target/installer/screen.png
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: macos
+          path: target/installer/
+
+  linux:
+    # 오래된 배포판에서도 돌도록 glibc가 낮은 이미지에서 빌드한다.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: bash packaging/build-linux.sh
+      - name: deb를 설치해 실행하고 제거
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq ./target/installer/*.deb
+          sudo apt-get install -yq xvfb imagemagick lintian
+          lintian --no-tag-display-limit target/installer/*.deb || true
+          dbus-run-session -- xvfb-run -a -s "-screen 0 800x900x24" bash packaging/smoke.sh /usr/bin/relay-tray target/installer/screen.png
+          sudo apt-get remove -yq relay-tray
+          test ! -e /usr/bin/relay-tray
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: linux
+          path: target/installer/

@@ -484,7 +484,12 @@ fn copy<const N: usize>(dst: &mut [u16; N], text: &str) {
 }
 
 fn make_icon(rgba: &[u8], size: u32) -> HICON {
-    let bgra: Vec<u8> = rgba.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], p[3]]).collect();
+    let bgra: Vec<u8> = rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .flat_map(|&[r, g, b, a]| [b, g, r, a])
+        .collect();
     let mask = vec![0u8; (size.div_ceil(16) * 2 * size) as usize];
     unsafe {
         let color = CreateBitmap(size as i32, size as i32, 1, 32, bgra.as_ptr().cast());

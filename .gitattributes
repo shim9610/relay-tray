@@ -3,3 +3,4 @@
 *.ico binary
 *.icns binary
 *.rgba binary
+*.sh text eol=lf

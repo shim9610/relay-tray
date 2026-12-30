@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Relay Tray
+Comment=Keeps Claude Code Remote Control running
+Comment[ko]=Claude Code 원격 제어를 켜 둡니다
+Exec=relay-tray
+Icon=relay-tray
+Categories=Utility;Development;

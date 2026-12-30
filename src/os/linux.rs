@@ -64,7 +64,7 @@ fn desktop_file() -> PathBuf {
 }
 
 fn desktop_text() -> io::Result<String> {
-    let exe = std::env::current_exe()?;
+    let exe = config::exe()?;
     // Exec 값은 따옴표 안에서 \ " ` $를 이스케이프하고 %는 두 번 쓴다.
     let exe: String = exe
         .to_string_lossy()
@@ -111,7 +111,7 @@ impl ksni::Tray for Item {
             .into_iter()
             .map(|size| {
                 let mut data = icon::tray(size, view.status.color());
-                data.chunks_exact_mut(4).for_each(|p| p.rotate_right(1)); // RGBA → ARGB
+                data.as_chunks_mut::<4>().0.iter_mut().for_each(|p| p.rotate_right(1)); // RGBA → ARGB
                 ksni::Icon {
                     width: size as i32,
                     height: size as i32,

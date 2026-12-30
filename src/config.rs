@@ -67,6 +67,16 @@ pub fn home() -> PathBuf {
     std::env::home_dir().unwrap_or_default()
 }
 
+/// 이 앱의 실행 파일. Linux에서는 실행 중에 패키지가 업그레이드되면 경로 끝에 " (deleted)"가 붙으므로 뗀다.
+pub fn exe() -> std::io::Result<PathBuf> {
+    let exe = std::env::current_exe()?;
+    let replaced = exe
+        .to_str()
+        .and_then(|p| p.strip_suffix(" (deleted)"))
+        .map(PathBuf::from);
+    Ok(replaced.filter(|p| p.is_file()).unwrap_or(exe))
+}
+
 /// 설정 폴더. 테스트할 때는 RELAY_TRAY_HOME으로 바꿀 수 있다.
 pub fn dir() -> PathBuf {
     std::env::var_os("RELAY_TRAY_HOME")
