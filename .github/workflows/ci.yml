@@ -33,11 +33,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal && rustup default stable
-      - run: cargo build --release --locked
+      - name: Inno Setup이 없으면 설치
+        shell: pwsh
+        run: if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+      - shell: powershell
+        run: powershell -ExecutionPolicy Bypass -File packaging/build-windows.ps1
+      - name: 설치하고 제거
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem target\installer\*-setup.exe).FullName
+          $p = Start-Process $setup '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+          if ($p.ExitCode) { throw "설치 실패: $($p.ExitCode)" }
+          $app = "$env:LOCALAPPDATA\Programs\Relay Tray"
+          if (-not (Test-Path "$app\relay-tray.exe")) { throw '설치된 파일이 없다' }
+          Start-Process "$app\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait
       - uses: actions/upload-artifact@v4
         with:
           name: windows
-          path: target/release/relay-tray.exe
+          path: target/installer/*-setup.exe
 
   macos:
     runs-on: macos-latest
