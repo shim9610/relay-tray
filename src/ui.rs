@@ -286,6 +286,11 @@ impl Window {
             {
                 send(Cmd::OpenTrust);
             }
+            if s.status == Status::NeedsConsent
+                && ui.add(primary(tr!("터미널에서 동의", "Approve in terminal"))).clicked()
+            {
+                send(Cmd::OpenConsent);
+            }
             if s.status == Status::NeedsLogin
                 && ui
                     .add(primary(tr!("브라우저로 로그인", "Sign in with browser")))
@@ -307,7 +312,7 @@ impl Window {
                     self.ask(Cmd::Restart, s);
                 }
             } else {
-                let blocked = matches!(s.status, Status::NeedsTrust | Status::NeedsLogin);
+                let blocked = matches!(s.status, Status::NeedsTrust | Status::NeedsConsent | Status::NeedsLogin);
                 let button = if blocked {
                     Button::new(tr!("다시 시도", "Try again"))
                 } else {

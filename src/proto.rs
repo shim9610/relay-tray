@@ -13,6 +13,8 @@ pub enum Status {
     /// 실패 후 자동 재시작을 기다리는 중
     Waiting,
     NeedsTrust,
+    /// Remote Control을 처음 쓸 때 CLI가 묻는 동의에 아직 답하지 않았다.
+    NeedsConsent,
     NeedsLogin,
     Failed,
 }
@@ -26,6 +28,7 @@ impl Status {
             Self::Stopping => tr!("중지하는 중", "Stopping"),
             Self::Waiting => tr!("재시작 대기 중", "Waiting to restart"),
             Self::NeedsTrust => tr!("폴더 승인 필요", "Folder approval needed"),
+            Self::NeedsConsent => tr!("Remote Control 동의 필요", "Remote Control approval needed"),
             Self::NeedsLogin => tr!("로그인 필요", "Sign-in needed"),
             Self::Failed => tr!("오류", "Error"),
         }
@@ -35,7 +38,7 @@ impl Status {
         match self {
             Self::Online => [52, 199, 123],
             Self::Starting | Self::Stopping | Self::Waiting => [245, 176, 65],
-            Self::NeedsTrust | Self::NeedsLogin | Self::Failed => [235, 87, 87],
+            Self::NeedsTrust | Self::NeedsConsent | Self::NeedsLogin | Self::Failed => [235, 87, 87],
             Self::Stopped => [140, 145, 158],
         }
     }
@@ -82,6 +85,7 @@ pub enum Cmd {
     Restart,
     Update,
     OpenTrust,
+    OpenConsent,
     Login,
     OpenWeb,
     Quit,

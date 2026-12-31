@@ -70,6 +70,7 @@ Only one relay can serve a folder at a time. If `claude remote-control` is alrea
 - Remote sessions run on your computer and can read and change files in the relay folder. Pick a folder that contains no passwords or keys.
 - The app never reads or stores your credentials. Sign-in is handled by the official `claude auth login` command, and the app only checks the result of `claude auth status`.
 - A folder you have not used with Claude Code before must be approved in Claude Code's own trust prompt. The app opens a terminal for this and does not bypass it.
+- The first time Remote Control is used on a computer, Claude Code asks whether to enable it. The app opens a terminal for this too and never answers for you.
 - The "skip all permission checks" mode requires an extra confirmation.
 - The app opens no network ports.
 

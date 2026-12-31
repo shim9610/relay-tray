@@ -198,6 +198,8 @@ pub enum Info {
     Capacity(u32, u32),
     Url(String),
     NotTrusted,
+    /// Remote Control 최초 동의 질문. 표준 입력이 없으므로 CLI는 답을 받지 못하고 끝난다.
+    NoConsent,
     AlreadyServed,
     /// 로그인 문제를 가리키는 문구. 실제 로그아웃 여부는 `auth`로 확인한다.
     Login,
@@ -210,6 +212,9 @@ pub enum Info {
 pub fn parse(line: &str) -> Info {
     if line.contains("Workspace not trusted") {
         return Info::NotTrusted;
+    }
+    if line.contains("Enable Remote Control?") {
+        return Info::NoConsent;
     }
     if line.contains("already served by") {
         return Info::AlreadyServed;
@@ -303,6 +308,13 @@ mod tests {
         assert_eq!(
             p("Error: Workspace not trusted. Please run `claude` in C:\\x"),
             Info::NotTrusted
+        );
+        assert_eq!(p("Enable Remote Control? (y/n) "), Info::NoConsent);
+        assert_eq!(
+            p(
+                "Remote Control did not start: \"Enable Remote Control?\" got no answer. Run `claude remote-control` at a terminal and answer y once; it won't ask again."
+            ),
+            Info::NoConsent
         );
         assert_eq!(
             p("Error: This folder is already served by a terminal"),

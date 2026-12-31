@@ -22,7 +22,7 @@ const LOG_LINES: usize = 100;
 pub enum Event {
     Open,
     Menu(MenuId),
-    /// 폴더 승인이나 로그인에 쓴 터미널이 닫혔다.
+    /// 폴더 승인, Remote Control 동의, 로그인에 쓴 터미널이 닫혔다.
     TerminalClosed,
     Relay(u32, Output),
     Cmd(Cmd),
@@ -164,7 +164,8 @@ pub struct App<S: Shell> {
     failures: u32,
     online_since: Option<Instant>,
     running_version: Option<String>,
-    not_trusted: bool,
+    /// 이번 실행이 사용자의 승인을 요구했다. `NeedsTrust` 또는 `NeedsConsent`
+    approval: Option<Status>,
     /// 이번 실행이 로그인 오류를 보고했다.
     login_error: bool,
     last_error: String,
@@ -190,7 +191,7 @@ impl<S: Shell> App<S> {
             failures: 0,
             online_since: None,
             running_version: None,
-            not_trusted: false,
+            approval: None,
             login_error: false,
             last_error: String::new(),
             log: VecDeque::new(),
@@ -275,7 +276,7 @@ impl<S: Shell> App<S> {
             Event::Open => self.open_ui(),
             Event::Menu(id) => self.menu(id),
             Event::TerminalClosed => {
-                if self.snap.status == Status::NeedsTrust {
+                if matches!(self.snap.status, Status::NeedsTrust | Status::NeedsConsent) {
                     self.start();
                 }
                 self.query_auth();
@@ -384,6 +385,11 @@ impl<S: Shell> App<S> {
                     self.terminal(dir, &[]);
                 }
             }
+            Cmd::OpenConsent => {
+                if let Some(dir) = self.snap.config.relay_dir.clone() {
+                    self.terminal(dir, &["remote-control"]);
+                }
+            }
             Cmd::Login => self.terminal(config::home(), &["auth", "login"]),
             Cmd::OpenWeb => {
                 if let Some(url) = self.snap.url.clone().filter(|u| u.starts_with("https://claude.ai/")) {
@@ -440,7 +446,7 @@ impl<S: Shell> App<S> {
         self.disarm(Timer::Retry);
         self.after = After::Retry;
         self.online_since = None;
-        self.not_trusted = false;
+        self.approval = None;
         self.login_error = false;
         self.last_error.clear();
         self.snap.sessions = None;
@@ -513,7 +519,8 @@ impl<S: Shell> App<S> {
             }
             Info::Capacity(a, b) => self.snap.sessions = Some((a, b)),
             Info::Url(url) => self.snap.url = Some(url),
-            Info::NotTrusted => self.not_trusted = true,
+            Info::NotTrusted => self.approval = Some(Status::NeedsTrust),
+            Info::NoConsent => self.approval = Some(Status::NeedsConsent),
             Info::Login => {
                 if !self.login_error {
                     self.login_error = true;
@@ -560,10 +567,15 @@ impl<S: Shell> App<S> {
                 self.snap.detail.clear();
             }
             After::Restart => self.start(),
-            After::Retry if self.not_trusted => self.fail(
+            After::Retry if self.approval == Some(Status::NeedsTrust) => self.fail(
                 Status::NeedsTrust,
                 tr!("폴더 승인이 필요합니다", "Folder needs your approval"),
                 tr!("이 폴더를 처음 사용합니다. 터미널을 열어 신뢰 여부를 승인하세요. 터미널을 닫으면 자동으로 다시 시작합니다.", "Claude Code has not used this folder before. Open the terminal and approve the trust prompt. The relay starts again when you close it.").into(),
+            ),
+            After::Retry if self.approval == Some(Status::NeedsConsent) => self.fail(
+                Status::NeedsConsent,
+                tr!("Remote Control 동의가 필요합니다", "Remote Control needs your approval"),
+                tr!("이 컴퓨터에서 Remote Control을 처음 사용합니다. 터미널을 열어 y를 입력하고, 연결되면 Ctrl+C로 종료하세요. 터미널이 닫히면 자동으로 다시 시작합니다.", "Remote Control has not been used on this computer before. Open the terminal and answer y, then press Ctrl+C once it connects. The relay starts again when the terminal closes.").into(),
             ),
             After::Retry if self.snap.status == Status::NeedsLogin => {}
             After::Retry => self.retry(),
@@ -612,7 +624,7 @@ impl<S: Shell> App<S> {
             // 사용자가 멈춰 둔 상태라면 방해하지 않는다. 시작할 때 다시 확인된다.
             if !matches!(
                 status,
-                Status::NeedsLogin | Status::Stopped | Status::Stopping | Status::NeedsTrust
+                Status::NeedsLogin | Status::Stopped | Status::Stopping | Status::NeedsTrust | Status::NeedsConsent
             ) {
                 self.disarm(Timer::Retry);
                 self.write_log(tr!("로그인이 만료됐습니다.", "Sign-in expired.").into());
